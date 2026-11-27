@@ -1,0 +1,95 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-ipo}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-ipo}
+      POSTGRES_DB: ${POSTGRES_DB:-ipo_intelligence}
+    volumes:
+      - db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-ipo} -d ${POSTGRES_DB:-ipo_intelligence}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  migrate:
+    build:
+      context: ./backend
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-ipo}:${POSTGRES_PASSWORD:-ipo}@db:5432/${POSTGRES_DB:-ipo_intelligence}
+    command: ["alembic", "upgrade", "head"]
+    restart: "no"
+
+  api:
+    build:
+      context: ./backend
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-ipo}:${POSTGRES_PASSWORD:-ipo}@db:5432/${POSTGRES_DB:-ipo_intelligence}
+      REDIS_URL: redis://redis:6379/0
+      ENABLE_SCHEDULER: "false"
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000}
+    ports:
+      - "8000:8000"
+    volumes:
+      - app_data:/data
+    restart: unless-stopped
+
+  # The scheduler runs in its own container so API replicas can scale without
+  # duplicating scheduled jobs. Exactly one instance of this service may run.
+  scheduler:
+    build:
+      context: ./backend
+    depends_on:
+      api:
+        condition: service_started
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-ipo}:${POSTGRES_PASSWORD:-ipo}@db:5432/${POSTGRES_DB:-ipo_intelligence}
+      REDIS_URL: redis://redis:6379/0
+      ENABLE_SCHEDULER: "true"
+    command: ["python", "-c", "from app.jobs.scheduler import start_scheduler; import time; start_scheduler(); time.sleep(float('inf'))"]
+    volumes:
+      - app_data:/data
+    restart: unless-stopped
+
+  web:
+    build:
+      context: ./frontend
+      args:
+        NEXT_PUBLIC_API_BASE: ${NEXT_PUBLIC_API_BASE:-http://localhost:8000/api/v1}
+    depends_on:
+      api:
+        condition: service_started
+    environment:
+      NEXT_PUBLIC_API_BASE: ${NEXT_PUBLIC_API_BASE:-http://localhost:8000/api/v1}
+      INTERNAL_API_BASE: http://api:8000/api/v1
+    ports:
+      - "3000:3000"
+    restart: unless-stopped
+
+volumes:
+  db_data:
+  app_data:

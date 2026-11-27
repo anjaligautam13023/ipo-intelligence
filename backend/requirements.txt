@@ -1,0 +1,17 @@
+fastapi==0.115.6
+uvicorn[standard]==0.34.0
+pydantic==2.10.4
+pydantic-settings==2.7.0
+SQLAlchemy==2.0.36
+alembic==1.14.0
+psycopg[binary]==3.2.3
+python-multipart==0.0.20
+httpx==0.28.1
+pandas==2.2.3
+numpy==2.1.3
+scikit-learn==1.6.0
+APScheduler==3.11.0
+PyMuPDF==1.25.1
+pdfplumber==0.11.4
+python-dateutil==2.9.0.post0
+orjson==3.10.13
